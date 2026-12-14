@@ -121,3 +121,67 @@ def test_version_check(monkeypatch):
     logger.info.assert_called_once_with(
         "%s version %s", main.__project__, main.__version__
     )
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        (
+            "en",
+            (
+                "Dear doctor\n\n"
+                "Please notice the vaccines stock file as attachment and use those "
+                "quantities in case we need to buy vaccines in this month.\n\n"
+                "Let me know if any questions.\nThank you!\nhttps://vetlog.org/"
+            ),
+        ),
+        (
+            "es",
+            (
+                "Estimado médico\n\n"
+                "Favor de considerar las cantidades del archivo adjunto para cualquier "
+                "pedido de vacunas que se necesite durante el mes.\n\n"
+                "Déjanos saber si tienes alguna duda.\n¡Gracias!\nhttps://vetlog.org/"
+            ),
+        ),
+    ],
+)
+def test_cli_vaccine_stock_template(language, expected, settings, gmail, tmp_path, monkeypatch):
+    _, send = gmail
+    send.return_value.execute.return_value = {"id": "message-test"}
+    report = tmp_path / "stock.csv"
+    report.write_bytes(b"vaccine,quantity\nexample,12\n")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["send", "--template", "vaccine-stock", "--language", language, "--attach", str(report)],
+    )
+    main.send_email_cli()
+    send.assert_called_once()
+    message = decode(send.call_args.kwargs["body"])
+    assert message.get_body().get_content().rstrip("\r\n") == expected
+    parts = list(message.iter_attachments())
+    assert len(parts) == 1
+    assert parts[0].get_filename() == report.name
+    assert parts[0].get_payload(decode=True) == report.read_bytes()
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--template", "vaccine-stock"],
+        ["--template", "vaccine-stock", "--language", "en"],
+        ["--template", "vaccine-stock", "--language", "fr", "--attach", "stock.csv"],
+        ["--template", "unknown", "--language", "en", "--attach", "stock.csv"],
+        ["--body", "custom", "--template", "vaccine-stock", "--language", "en", "--attach", "stock.csv"],
+        ["--body", "custom", "--language", "es"],
+    ],
+)
+def test_cli_rejects_invalid_template_options(args, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["send", *args])
+    send = MagicMock()
+    monkeypatch.setattr(main, "send_email", send)
+    with pytest.raises(SystemExit) as exc:
+        main.send_email_cli()
+    assert exc.value.code == 2
+    send.assert_not_called()
