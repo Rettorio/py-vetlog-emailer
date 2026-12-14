@@ -42,6 +42,16 @@ Where:
 {FILE_PATH + FILE_NAME} is the path file attached in the email body
 ```
 
+For the built-in vaccine stock message, choose the language explicitly and attach the stock file:
+
+```sh
+uv run send --template vaccine-stock --language en --attach stock.csv
+uv run send --template vaccine-stock --language es --attach stock.csv
+```
+
+The template requires an attachment and a language (`en` or `es`). It is an
+alternative to `--body`, which remains available for custom messages.
+
 **Test**
 
 ```sh
